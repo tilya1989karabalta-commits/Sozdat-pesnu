@@ -1,0 +1,216 @@
+
+const http = require("http");
+
+const PORT = process.env.PORT || 3000;
+const API_KEY = process.env.SUNO_API_KEY || "";
+
+const html = `<!DOCTYPE html>
+<html lang="ky">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TILATA AI MUSIC STUDIO</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#10111b;color:white;font-family:Arial,sans-serif;padding:20px}
+main{max-width:650px;margin:auto}
+header{text-align:center;padding:25px 5px}
+h1{color:#c6a6ff;font-size:30px;margin:5px}
+p{color:#b9b8c9}
+.card{background:#1c1d2c;border:1px solid #343449;border-radius:18px;padding:20px;margin-bottom:16px}
+label{display:block;margin:14px 0 7px;color:#ddd}
+input,textarea,select{width:100%;padding:13px;border-radius:10px;border:1px solid #44445c;background:#11121d;color:white;font-size:16px}
+textarea{min-height:110px;resize:vertical}
+button{width:100%;padding:15px;border:0;border-radius:12px;background:#9865ef;color:white;font-weight:bold;font-size:17px;margin-top:18px}
+button:disabled{opacity:.5}
+#status{white-space:pre-wrap;color:#d7c5ff;margin-top:15px}
+audio{width:100%;margin-top:15px}
+.small{font-size:12px;color:#999}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div style="font-size:45px">🎵</div>
+<h1>TILATA AI MUSIC STUDIO</h1>
+<p>Ыр жаратуу • Музыка • Жасалма интеллект</p>
+</header>
+<section class="card">
+<h3>🎤 Жаңы ыр жаратуу</h3>
+<label>Ырдын аталышы</label>
+<input id="title" placeholder="Мисалы: Жашоо сени менен сулуу">
+<label>Ырдын сөздөрү же темасы</label>
+<textarea id="lyrics" placeholder="Ырдын сөздөрүн жаз же ыр кандай болушун каалайсың..."></textarea>
+<label>Музыканын стили</label>
+<select id="style">
+<option>Кыргыз эстрадасы, лирикалык</option>
+<option>Поп музыка</option>
+<option>Романтикалык баллада</option>
+<option>Реп</option>
+<option>Рок</option>
+<option>Элдик музыка</option>
+<option>Dance, EDM</option>
+<option>Классикалык музыка</option>
+</select>
+<label>Үн</label>
+<select id="voice">
+<option value="f">Аял үнү</option>
+<option value="m">Эркек үнү</option>
+</select>
+<label>Узактыгы</label>
+<select id="duration">
+<option value="180">3 мүнөт</option>
+<option value="210">3,5 мүнөт</option>
+<option value="240">4 мүнөт</option>
+<option value="300">5 мүнөт</option>
+</select>
+<label><input type="checkbox" id="instrumental" style="width:auto"> Сөзсүз, инструментал гана музыка</label>
+<button id="create" onclick="createSong()">🎶 Ыр жаратуу</button>
+<div id="status">Даяр. Ырдын маалыматын толтур.</div>
+<div id="players"></div>
+</section>
+<section class="card">
+<h3>ℹ️ TILATA жөнүндө</h3>
+<p>Бул версия Suno API аркылуу музыка жаратууга даярдалган. Ыр жаратуу үчүн серверге API ачкычын кошуу керек.</p>
+<p class="small">API ачкычы браузерге чыгарылбайт.</p>
+</section>
+</main>
+<script>
+let currentTask = "";
+async function createSong(){
+ const lyrics=document.getElementById("lyrics").value.trim();
+ const title=document.getElementById("title").value.trim() || "TILATA Song";
+ const style=document.getElementById("style").value;
+ const instrumental=document.getElementById("instrumental").checked;
+ const voice=document.getElementById("voice").value;
+ const duration=Number(document.getElementById("duration").value);
+ const status=document.getElementById("status");
+ const btn=document.getElementById("create");
+ if(!lyrics && !style){status.textContent="Ырдын темасын жазыңыз.";return;}
+ btn.disabled=true;
+ status.textContent="⏳ Сурам жөнөтүлүүдө...";
+ document.getElementById("players").innerHTML="";
+ try{
+  const r=await fetch("/api/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({lyrics,title,style,instrumental,voice,duration})});
+  const d=await r.json();
+  if(!r.ok) throw new Error(d.error || "Ката кетти");
+  currentTask=d.taskId;
+  status.textContent="✅ Сурам кабыл алынды!\n⏳ Ыр даярдалып жатат. Бир аз күтө туруңуз...";
+  poll();
+ }catch(e){status.textContent="❌ "+e.message;btn.disabled=false;}
+}
+async function poll(){
+ const status=document.getElementById("status");
+ try{
+  const r=await fetch("/api/status?taskId="+encodeURIComponent(currentTask));
+  const d=await r.json();
+  if(!r.ok) throw new Error(d.error || "Статус алынган жок");
+  const data=d.data||{};
+  const response=data.response||{};
+  const songs=response.sunoData||response.data||[];
+  if(data.status==="SUCCESS" || songs.length){
+    status.textContent="🎉 Ырыңыз даяр!";
+    document.getElementById("players").innerHTML=songs.map(s=>
+      '<div class="card"><h3>'+safe(s.title||"TILATA ыр")+'</h3><audio controls src="'+safe(s.audio_url||s.audioUrl||"")+'"></audio><p><a style="color:#c6a6ff" target="_blank" href="'+safe(s.audio_url||s.audioUrl||"")+'">MP3 ачуу</a></p></div>'
+    ).join("");
+    document.getElementById("create").disabled=false;
+    return;
+  }
+  if(["CREATE_TASK_FAILED","GENERATE_AUDIO_FAILED","CALLBACK_EXCEPTION","SENSITIVE_WORD_ERROR"].includes(data.status)){
+    throw new Error(data.errorMessage||data.status);
+  }
+  status.textContent="⏳ Ыр даярдалып жатат: "+(data.status||"PENDING");
+  setTimeout(poll,12000);
+ }catch(e){status.textContent="❌ "+e.message;document.getElementById("create").disabled=false;}
+}
+function safe(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+</script>
+</body>
+</html>`;
+
+function send(res, code, data) {
+  res.writeHead(code, {"Content-Type":"application/json; charset=utf-8","Access-Control-Allow-Origin":"*"});
+  res.end(JSON.stringify(data));
+}
+
+async function readBody(req) {
+  let body = "";
+  for await (const chunk of req) body += chunk;
+  return JSON.parse(body || "{}");
+}
+
+async function api(path, options = {}) {
+  const response = await fetch("https://api.sunoapi.org" + path, {
+    ...options,
+    headers: {
+      "Authorization": "Bearer " + API_KEY,
+      "Content-Type": "application/json",
+      ...(options.headers || {})
+    }
+  });
+  const data = await response.json();
+  if (!response.ok || (data.code && data.code !== 200)) {
+    throw new Error(data.msg || "Suno API катасы: " + response.status);
+  }
+  return data;
+}
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, "http://localhost");
+
+    if (req.method === "GET" && url.pathname === "/") {
+      res.writeHead(200, {"Content-Type":"text/html; charset=utf-8"});
+      return res.end(html);
+    }
+
+    if (req.method === "GET" && url.pathname === "/health") {
+      return send(res, 200, {ok:true, apiConfigured:!!API_KEY});
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/generate") {
+      if (!API_KEY) return send(res, 503, {error:"Suno API ачкычы серверге кошула элек."});
+      const b = await readBody(req);
+      const instrumental = !!b.instrumental;
+      const payload = {
+        customMode: true,
+        instrumental,
+        model: "V6",
+        title: String(b.title || "TILATA Song").slice(0,80),
+        style: String(b.style || "Pop").slice(0,1000),
+        vocalGender: b.voice === "m" ? "m" : "f",
+        duration: Math.max(10,Math.min(360,Number(b.duration)||180)),
+        callBackUrl: (process.env.RENDER_EXTERNAL_URL || "https://example.com") + "/api/callback"
+      };
+      if (b.lyrics) payload.prompt = String(b.lyrics).slice(0,3000);
+      if (!instrumental && !b.lyrics) {
+        return send(res,400,{error:"Ырдын сөзүн же темасын жазыңыз."});
+      }
+      const result = await api("/api/v1/generate", {
+        method:"POST", body:JSON.stringify(payload)
+      });
+      return send(res,200,{taskId:result.data.taskId});
+    }
+
+    if (req.method === "GET" && url.pathname === "/api/status") {
+      if (!API_KEY) return send(res,503,{error:"API ачкычы кошула элек."});
+      const taskId = url.searchParams.get("taskId");
+      if (!taskId) return send(res,400,{error:"taskId жок"});
+      const result = await api("/api/v1/generate/record-info?taskId="+encodeURIComponent(taskId));
+      return send(res,200,result);
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/callback") {
+      await readBody(req);
+      return send(res,200,{received:true});
+    }
+
+    send(res,404,{error:"Барак табылган жок"});
+  } catch (e) {
+    send(res,500,{error:e.message || "Сервер катасы"});
+  }
+});
+
+server.listen(PORT, () => {
+  console.log("TILATA AI MUSIC STUDIO иштеп жатат: " + PORT);
+});
